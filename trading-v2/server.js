@@ -9,6 +9,7 @@ import { authorizeReviewRequest } from './admin-access.js';
 import { createSupabaseStore } from './supabase-store.js';
 import { performance } from './performance.js';
 import { summarizePaperState } from './paper-lab-metrics.js';
+import { analyzeEntryClustering } from './entry-clustering-study.js';
 import { summarizeSignalOutcomes } from './signal-evaluation.js';
 import { runStrategyLab } from './strategy-lab.js';
 import { getMultiweekHistory } from './historical-market.js';
@@ -600,8 +601,9 @@ else if(path==='/api/paper-lab-report'){
   const ledger=await paperStore.listTrades({limit:100});
   if(!Array.isArray(ledger))throw Error('Invalid ledger');
   const metrics=summarizePaperState({...snapshot,trades:ledger,historyLimited:ledger.length>=100});
+  const entryConcentration=analyzeEntryClustering(ledger,{capitalReferenceUsd:snapshot.startingCash||10000});
   data={ok:true,...metrics,mode:'PAPER_ANALYSIS_ONLY',historySource:'PERSISTED_PAPER_LEDGER',
-   historyLimit:100,asOf:new Date().toISOString(),paperEquity:snapshot.equity,
+   historyLimit:100,entryConcentration,asOf:new Date().toISOString(),paperEquity:snapshot.equity,
    paperCash:snapshot.cash,openPositions:snapshot.positions?.length??0,
    realOrdersEnabled:false,autoPromotionEnabled:false};
  }catch(error){
