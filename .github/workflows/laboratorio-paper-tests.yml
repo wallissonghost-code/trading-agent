@@ -6,6 +6,8 @@ on:
     paths:
       - 'trading-v2/paper-lab-metrics.js'
       - 'trading-v2/paper-lab-metrics.test.js'
+      - 'trading-v2/entry-clustering-study.js'
+      - 'trading-v2/entry-clustering-study.test.js'
       - 'trading-v2/laboratorio.html'
       - 'trading-v2/index.html'
       - 'trading-v2/server.js'
@@ -29,9 +31,11 @@ jobs:
         run: |
           node --check paper-lab-metrics.js
           node --check paper-lab-metrics.test.js
+          node --check entry-clustering-study.js
+          node --check entry-clustering-study.test.js
           node --check server.js
       - name: Run laboratory unit tests
-        run: node --test paper-lab-metrics.test.js
+        run: node --test paper-lab-metrics.test.js entry-clustering-study.test.js
       - name: Run complete Trading Agent V2 regression suite
         run: npm test
       - name: Verify laboratory routes remain read-only
