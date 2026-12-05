@@ -11,6 +11,7 @@ import { performance } from './performance.js';
 import { summarizePaperState } from './paper-lab-metrics.js';
 import { analyzeEntryClustering } from './entry-clustering-study.js';
 import { correlateEntryClustersWithExits } from './entry-loss-correlation.js';
+import { diagnosePaperEntries } from './paper-entry-risk-study.js';
 import { summarizeSignalOutcomes } from './signal-evaluation.js';
 import { runStrategyLab } from './strategy-lab.js';
 import { getMultiweekHistory } from './historical-market.js';
@@ -598,14 +599,15 @@ else if(path==='/api/paper-lab-report'){
   const snapshot=paper.status();
   if(snapshot.ready!==true||snapshot.mode!=='PAPER_ONLY'||snapshot.executionEnabled!==false||snapshot.storageError)
    throw Error('Paper engine not ready');
-  if(!paperStore?.listTrades)throw Error('Persistent paper ledger unavailable');
-  const ledger=await paperStore.listTrades({limit:100});
+  if(!paperStore?.listTrades||!paperStore?.listPaperBuyDecisions)throw Error('Persistent paper research source unavailable');
+  const [ledger,buyDecisions]=await Promise.all([paperStore.listTrades({limit:100}),paperStore.listPaperBuyDecisions({limit:100})]);
   if(!Array.isArray(ledger))throw Error('Invalid ledger');
   const metrics=summarizePaperState({...snapshot,trades:ledger,historyLimited:ledger.length>=100});
   const entryConcentration=analyzeEntryClustering(ledger,{capitalReferenceUsd:snapshot.startingCash||10000});
   const entryLossComparison=correlateEntryClustersWithExits(ledger,{historyLimited:ledger.length>=100,capitalReferenceUsd:snapshot.startingCash||10000});
+  const entryRisk=diagnosePaperEntries(ledger,buyDecisions,{historyLimited:ledger.length>=100||buyDecisions.length>=100});
   data={ok:true,...metrics,mode:'PAPER_ANALYSIS_ONLY',historySource:'PERSISTED_PAPER_LEDGER',
-   historyLimit:100,entryConcentration,entryLossComparison,asOf:new Date().toISOString(),paperEquity:snapshot.equity,
+   historyLimit:100,entryConcentration,entryLossComparison,entryRisk,asOf:new Date().toISOString(),paperEquity:snapshot.equity,
    paperCash:snapshot.cash,openPositions:snapshot.positions?.length??0,
    realOrdersEnabled:false,autoPromotionEnabled:false};
  }catch(error){
