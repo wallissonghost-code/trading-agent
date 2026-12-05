@@ -10,6 +10,9 @@ on:
       - 'trading-v2/entry-clustering-study.test.js'
       - 'trading-v2/entry-loss-correlation.js'
       - 'trading-v2/entry-loss-correlation.test.js'
+      - 'trading-v2/paper-entry-risk-study.js'
+      - 'trading-v2/paper-entry-risk-study.test.js'
+      - 'trading-v2/supabase-store.js'
       - 'trading-v2/laboratorio.html'
       - 'trading-v2/index.html'
       - 'trading-v2/server.js'
@@ -37,9 +40,12 @@ jobs:
           node --check entry-clustering-study.test.js
           node --check entry-loss-correlation.js
           node --check entry-loss-correlation.test.js
+          node --check paper-entry-risk-study.js
+          node --check paper-entry-risk-study.test.js
+          node --check supabase-store.js
           node --check server.js
       - name: Run laboratory unit tests
-        run: node --test paper-lab-metrics.test.js entry-clustering-study.test.js entry-loss-correlation.test.js
+        run: node --test paper-lab-metrics.test.js entry-clustering-study.test.js entry-loss-correlation.test.js paper-entry-risk-study.test.js
       - name: Run complete Trading Agent V2 regression suite
         run: npm test
       - name: Verify laboratory routes remain read-only
