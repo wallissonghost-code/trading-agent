@@ -295,7 +295,7 @@ test('uncertain paper write reloads durable state without resending the write',a
  const runner=createPaperRunner({
   store:{kind:'supabase',
     load:async()=>{readCalls++;return structuredClone(durable);},
-    save:async(state)=>{saveCalls++;durable=structuredClone(state);throw Error('This operation was aborted');}
+    save:async(state)=>{saveCalls++;durable=structuredClone(state);if(saveCalls===1)throw Error('This operation was aborted');}
   },
   fetchKlines:async()=>({candles:cs}),clock:()=>now
  });
