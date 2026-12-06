@@ -224,7 +224,7 @@ export function createPaperRunner({path,store=null,fetchKlines=getKlines,clock=(
                 reason:decision.reason,observedAt:decision.observedAt
               };
               try{await persistence.save(account,{journal});}
-              catch(error){account=checkpoint;storageFault=String(error.message||error).slice(0,160);throw error;}
+              catch(error){account=checkpoint;storageFault=String(error.message||error).slice(0,160);lastRecoveryAttempt=clock().getTime();throw error;}
             }
             // A market quote is visible only after a valid candle and any required durable save.
             quotes[symbol]=last.close;
