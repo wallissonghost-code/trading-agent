@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {performance} from './performance.js';
+import {performance,diagnosePaperLosses} from './performance.js';
 test('empty portfolio analytics never invent results',()=>{
  const r=performance([]);
  assert.equal(r.closed,0);assert.equal(r.winRate,null);
@@ -57,4 +57,37 @@ test('closed-trade drawdown sorts by execution time and leaves original ledger u
  assert.equal(s.maxRealizedDrawdown,40);
  assert.equal(s.netPnl,60);
  assert.deepEqual(trades,copy);
+});
+
+test('paper loss diagnostic attributes exit reasons and does not double-count fees',()=>{
+ const ledger=[
+  {symbol:'BTCUSDT',side:'BUY',reason:'EMA_RSI_WATCH_LONG',fee:2,realizedPnl:null},
+  {symbol:'BTCUSDT',side:'SELL',reason:'STOP_LOSS',fee:2,realizedPnl:-10},
+  {symbol:'BTCUSDT',side:'BUY',reason:'EMA_RSI_WATCH_LONG',fee:1,realizedPnl:null},
+  {symbol:'BTCUSDT',side:'SELL',reason:'TAKE_PROFIT',fee:1,realizedPnl:5},
+  {symbol:'ETHUSDT',side:'SELL',reason:'OTHER',fee:0.25,realizedPnl:-1}
+ ];
+ const original=structuredClone(ledger),r=diagnosePaperLosses(ledger);
+ const a=r.bySymbol.BTCUSDT;
+ assert.equal(a.closed,2);
+ assert.equal(a.stopLossCount,1);
+ assert.equal(a.takeProfitCount,1);
+ assert.equal(a.stopLossRate,50);
+ assert.equal(a.stopLossPnl,-10);
+ assert.equal(a.takeProfitPnl,5);
+ assert.equal(a.recordedFees,6);
+ assert.equal(a.recordedBuyFees,3);
+ assert.equal(a.recordedSellFees,3);
+ assert.equal(a.feeInterpretation,'already_included_in_realized_pnl_do_not_subtract_again');
+ assert.equal(a.causalConclusion,'NOT_ESTABLISHED');
+ assert.equal(r.autoStrategyChanges,false);
+ assert.equal(r.realOrdersEnabled,false);
+ assert.equal(r.bySymbol.ETHUSDT.otherExitCount,1);
+ assert.equal(r.bySymbol.SOLUSDT.stopLossRate,null);
+ assert.deepEqual(ledger,original);
+});
+test('missing fees are explicitly unknown instead of misleading zero',()=>{
+ const p=diagnosePaperLosses([{symbol:'SOLUSDT',side:'SELL',reason:'STOP_LOSS',realizedPnl:-12}]);
+ assert.equal(p.bySymbol.SOLUSDT.recordedFees,null);
+ assert.equal(p.bySymbol.SOLUSDT.feeCoverageComplete,false);
 });
