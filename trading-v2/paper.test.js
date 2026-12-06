@@ -291,7 +291,7 @@ test('recovery rejects regressed durable cursors and removed quarantine',()=>{
 test('uncertain paper write reloads durable state without resending the write',async()=>{
  const cs=candles();
  let durable=createAccount(),saveCalls=0,readCalls=0;
- const now=new Date();
+ let now=new Date();
  const runner=createPaperRunner({
   store:{kind:'supabase',
     load:async()=>{readCalls++;return structuredClone(durable);},
@@ -303,6 +303,7 @@ test('uncertain paper write reloads durable state without resending the write',a
  const first=await runner.runOnce();
  assert.equal(first.ready,false);
  assert.equal(saveCalls,1);
+ now=new Date(now.getTime()+5*60*1000+1);
  const resumed=await runner.runOnce();
  assert.equal(resumed.recovered,true);
  assert.equal(resumed.ready,true);
