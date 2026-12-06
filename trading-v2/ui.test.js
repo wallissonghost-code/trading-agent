@@ -114,3 +114,14 @@ test('paper agent comparison separates realized drawdown from open-position expo
  assert.match(html,/drawdown realizado não inclui risco flutuante/);
  assert.match(html,/p\.partialHistory/);
 });
+
+test('loss diagnostics only describe PAPER stop exits and fees',()=>{
+ assert.match(html,/id="paperLossResearchPanel"/);
+ assert.match(html,/id="paperLossResearchStatus"/);
+ assert.match(html,/api\/paper-loss-diagnostics/);
+ assert.match(html,/function refreshPaperLossResearch/);
+ assert.match(html,/Taxas já incluídas no PnL encerrado/);
+ assert.match(html,/não comprova causa das perdas/);
+ assert.match(html,/amostra parcial de até 100 eventos/);
+ assert.match(html,/não altera estratégias nem deduz causalidade/i);
+});
