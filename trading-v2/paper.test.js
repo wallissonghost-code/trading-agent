@@ -313,3 +313,35 @@ test('uncertain paper write reloads durable state without resending the write',a
  await runner.runOnce();
  assert.equal(saveCalls,3);
 });
+
+test('recovery mutex prevents simultaneous reload and candle processing',async()=>{
+ const cs=candles();
+ let durable=createAccount(),loads=0,saves=0,unblock;
+ let now=new Date();
+ let hold=false;
+ const gate=new Promise(resolve=>{unblock=resolve;});
+ const runner=createPaperRunner({
+  store:{kind:'supabase',
+   load:async()=>{loads++;if(hold)await gate;return structuredClone(durable);},
+   save:async state=>{saves++;durable=structuredClone(state);if(saves===1)throw Error('This operation was aborted');}
+  },
+  fetchKlines:async()=>({candles:cs}),clock:()=>now
+ });
+ await runner.init();
+ const fault=await runner.runOnce();
+ assert.equal(fault.ready,false);
+ now=new Date(now.getTime()+300001);
+ hold=true;
+ const pending=runner.runOnce();
+ const concurrent=await runner.runOnce();
+ assert.deepEqual(concurrent,{skipped:true,reason:'busy'});
+ assert.equal(loads,2);
+ unblock();
+ const restored=await pending;
+ assert.equal(restored.recovered,true);
+ assert.equal(restored.ready,true);
+ assert.equal(saves,1);
+ assert.equal(loads,2);
+ await runner.runOnce();
+ assert.equal(saves,3);
+});
