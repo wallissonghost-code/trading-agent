@@ -186,6 +186,8 @@ export function createPaperRunner({path,store=null,fetchKlines=getKlines,clock=(
     status(){if(!account)return {ready:false,mode:'PAPER_ONLY',executionEnabled:false,persistence:persistence.kind};return {ready:!storageFault,...snapshot(account,quotes),persistence:persistence.kind,storageError:storageFault};},
     async runOnce(){
       if(!account)throw Error('Paper runner not initialized');
+      // Recovery and ordinary processing must never overlap.
+      if(busy)return {skipped:true,reason:'busy'};
       if(storageFault){
          // Reconcile against authoritative persistence, never retry a potentially
          // committed write. Delay retries to avoid hammering an unavailable DB.
@@ -193,15 +195,15 @@ export function createPaperRunner({path,store=null,fetchKlines=getKlines,clock=(
          if(!Number.isFinite(now)||now-lastRecoveryAttempt<5*60*1000)
            throw Error('Paper runner halted after persistence error: '+storageFault);
          lastRecoveryAttempt=now;
+         busy=true;
          try{
            const durable=validatePaperRecovery(account,await persistence.load());
            account=durable;quotes={};storageFault=null;
            return {recovered:true,reason:'DURABLE_STATE_RELOADED',...this.status()};
          }catch(error){
            throw Error('Paper recovery deferred: '+String(error.message||error).slice(0,160));
-         }
+         }finally{busy=false;}
        }
-      if(busy)return {skipped:true,reason:'busy'};
       busy=true;
       try{
         for(const symbol of SYMBOLS){
