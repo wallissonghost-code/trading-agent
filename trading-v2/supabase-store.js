@@ -317,6 +317,17 @@ export function createSupabaseStore({url=process.env.SUPABASE_URL,key=process.en
    if(!Array.isArray(rows))throw new Error('Invalid decision journal response');
    return rows.map(row=>row.decision);
   },
+  async listPaperBuyDecisions({limit=100}={}){
+   const query=new URL('/rest/v1/trading_paper_decisions',origin);
+   query.searchParams.set('portfolio_id','eq.'+id);
+   query.searchParams.set('decision->>action','eq.BUY');
+   query.searchParams.set('select','decision');
+   query.searchParams.set('order','observed_at.desc');
+   query.searchParams.set('limit',String(Math.max(1,Math.min(100,Number(limit)||100))));
+   const rows=await request('GET',query);
+   if(!Array.isArray(rows))throw Error('Invalid paper BUY decisions');
+   return rows.map(row=>row.decision);
+  },
   async listTrades({limit=50}={}){
    const query=new URL('/rest/v1/trading_paper_ledger',origin);
    query.searchParams.set('portfolio_id','eq.'+id);
