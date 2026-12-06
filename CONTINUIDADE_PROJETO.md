@@ -482,3 +482,20 @@ Consulta **somente leitura** diretamente ao Supabase, aproximadamente **07:32:04
 ### Instrução curta para colar em outro chat
 
 > Continue o projeto **UN1 Trading Agent V2** no GitHub `wallissonghost-code/trading-agent`, branch `trading-agent-v2`. Leia primeiro o arquivo `CONTINUIDADE_PROJETO.md`, sobretudo a seção **25 — Checkpoint de 06/12/2026**, preservando todo o histórico anterior. Último commit funcional verificado: `adf7399` (CI aprovado e Render live). Supabase `ieaqsfotzsnwjqtppgfd` confirmou candle PAPER gravado depois do deploy, em 06/12 às 07:30:52 UTC, nos 3 símbolos; 65 trades simulados salvos, `lastError={}` e `gapLocks.BTCUSDT=true` preservado. Primeiro confira dados atuais e continuidade real do diário/cron; depois evolua os estudos e o painel. Não desbloqueie a posição BTC, não fabrique operações em gaps, não habilite trading real e não gere custos sem autorização.
+
+---
+
+## 26. Segurança de concorrência na recuperação PAPER — 06/12/2026 (etapa seguinte)
+
+**Motivação e evidência:** após verificar o checkpoint 25, a carteira estava com `lastError={}`, `gapLocks.BTCUSDT=true` e o último cursor dos três símbolos em `1796542199999` (snapshot atualizado em 2026-12-06 07:30:52 UTC). O diário `trading_paper_candle_journal` tinha **75 candles por símbolo nas últimas 24h** no instante da consulta (~07:33 UTC), de 288 slots esperados: **~26,04% de cobertura observada**, o que não comprova 24/7 nem identifica a causa de cada lacuna.
+
+**Falha potencial identificada:** em `trading-v2/paper.js`, a recuperação por `persistence.load()` era feita antes do teste de `busy`, permitindo a duas chamadas simultâneas de `runOnce()` tentar reler o estado do banco ou sobrepor uma gravação normal. Isto poderia causar corrida de estados mesmo sem novas ordens reais.
+
+**Correção:**
+- Commit `c8f149ac9b279014dc0f434f876e56c097f12130`: o mesmo mutex em memória `busy` agora protege tanto a recuperação após uma falha quanto o processamento de candles. Uma segunda chamada concorrente responde `{skipped:true,reason:'busy'}`, sem executar outro `load()`. O bloco de recuperação usa `finally` para liberar a trava em caso de êxito ou erro. A recuperação continua **fail-closed**, com backoff de 5 minutos, validação de cursor e preservação das travas de lacuna.
+- Commit `07340822528caef4bf0827c665e256a690f154e9`: acrescentado teste em `trading-v2/paper.test.js` com `load()` intencionalmente pendente, duas chamadas concorrentes, verificação de leitura única, nenhuma gravação duplicada e posterior retomada dos ciclos.
+- GitHub Actions `Trading Agent V2 Tests`: run `47623458174` passou no commit `c8f149a`; run `47623466204` também **completed/success** no commit `0734082`. Testes unitários cobrem concorrência **dentro de um único processo**, não são garantia contra múltiplas instâncias Render ou cenários distribuídos.
+- Render: última consulta encontrou o deploy do commit `c8f149a` como `update_in_progress` e o commit `0734082` como `queued`. **Ainda não declarar esta correção publicada em produção** sem conferir o deploy de `0734082` como `live`. Não houve autorização para custos, trading real ou remoção da trava BTC.
+
+**Ponto exato de retomada para outro chat:** primeiro consultar Render e confirmar o deploy `0734082` ativo, depois verificar um candle novo por ativo persistido no Supabase após o deploy e conferir `lastError`, `gapLocks` e report 24h/7d. Auditar se o agendamento do monitor está de fato executando; não confundir `/health` HTTP 200 com o motor PAPER saudável. Caso a recuperação interprocessos seja necessária, projetar controle transacional de exclusão no banco antes de mais instâncias; não pressupor que o mutex local é distribuído. Continuar melhoria de estratégia e painel somente depois de estabilizar a evidência de coleta. Histórico anterior preservado.
+
