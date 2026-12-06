@@ -1,7 +1,7 @@
 # CONTINUIDADE DO PROJETO — TRADING AGENT V2
 
 > **Leia este arquivo primeiro ao abrir uma conversa nova.**
-> Última consolidação: 2026-11-24 (America/Sao_Paulo).
+> Última consolidação: 2026-12-06, 04h32 BRT (America/Sao_Paulo). Histórico original preservado; consulte o checkpoint mais recente ao fim.
 > Repositório: https://github.com/wallissonghost-code/trading-agent
 > Branch de trabalho: `trading-agent-v2`
 > Escopo: informações de conversas disponíveis e trechos do GitHub inspecionados. Este registro NÃO é uma transcrição completa de todos os chats, nem certifica funcionamento em produção.
@@ -408,3 +408,77 @@ Verificação após instalação da contingência de monitoramento (tarefa `cron
 - Controles: manter Render Free, PAPER ONLY, ALPHA BTC bloqueado; observar 7 dias de journal antes de qualquer avaliação de produção.
 
 **Importante:** os pings 09:47 e 09:57 comprovam a resposta do serviço nesses instantes, **não** a disponibilidade ininterrupta, a coleta de todos os candles ou rentabilidade. As verificações futuras devem comparar diário paper e cron.job_run_details.
+
+
+---
+
+## 25. Checkpoint de continuidade — 06/12/2026, 04h32 BRT (VER PRIMEIRO EM NOVOS CHATS)
+
+**Propósito:** registrar todas as alterações posteriores à consolidação de 25/11 e o último movimento efetivamente verificado, para que outro chat possa continuar o UN1 Trading Agent V2 sem reiniciar trabalho nem presumir resultados. Esta seção é um resumo factual, **não** uma ordem para modificar a carteira ou habilitar trading real. Registros anteriores permanecem acima como histórico; afirmações antigas de “ainda não implementado” podem ter sido superadas pelos commits posteriores.
+
+### Identificação e serviços
+
+- Repositório: https://github.com/wallissonghost-code/trading-agent
+- Branch **correta e padrão**: \`trading-agent-v2\`; diretório do aplicativo: \`trading-v2/\`. **Não confundir com a branch \`main\` / FUT Live.**
+- Render: serviço \`srv-dc28e4uc6qcc73eq0940\`, URL https://trading-agent-4d0a.onrender.com, plano **free**, com deploy automático da branch \`trading-agent-v2\`.
+- Supabase: projeto \`ieaqsfotzsnwjqtppgfd\` (\`trading-agent\`, observado ativo/saudável nesta etapa). Carteira persistida em \`public.trading_paper_states\` com \`id='main'\`; journal e decisões em tabelas próprias. Não copiar nem mostrar chaves secretas.
+- Robôs: ALPHA/BTCUSDT, NOVA/ETHUSDT e ORION/SOLUSDT.
+- Modalidade **PAPER_ONLY** / \`executionEnabled=false\`, sem ordens reais e sem contratação paga.
+- Proteção histórica: \`gapLocks.BTCUSDT=true\` permanece em vigor. **Não desbloquear automaticamente**, não recriar fills perdidos, não editar manualmente saldo, posições ou resultados para “destravar” a operação. A recuperação do serviço não é autorização para liquidar ou desbloquear uma posição em quarentena.
+
+### Diagnóstico que motivou a retomada de 05–06/12
+
+- Vários runs do monitor GitHub em 04–05/12 falharam apesar de \`GET /health\` responder HTTP 200.
+- Logs Render em 05/12 mostraram repetidamente \`paper cycle error: Paper runner halted after persistence error: This operation was aborted\`. O código anterior interrompia o runner após uma resposta de gravação incerta, deliberadamente *fail-closed*, sem tentar reexecutar uma escrita que poderia ter sido efetivada no Supabase.
+- O primeiro monitor de saúde avaliava a disponibilidade HTTP e a prontidão PAPER, mas a falha exigia diagnósticos separados. Não interpretar um \`/health\` saudável como prova de journal contínuo ou de que o motor de trading está pronto.
+
+### Alterações implementadas na branch \`trading-agent-v2\` em 06/12
+
+1. Commit \`e370f8ab4d1e1f2f63232f2d92ad472a517f486c\` — \`trading-v2/supabase-store.js\`: timeout da requisição de persistência Supabase alterado de **8 s para 20 s**, dando margem a lentidão transitória. Não habilitar tentativas indiscriminadas de POST/RPC que possam duplicar efeitos.
+2. Commit \`d31761468e5f36faf9ef2fa6f2542f1994d00f81\` — \`.github/workflows/trading-agent-health-monitor.yml\`: monitor registra **categoria sanitizada** do erro PAPER (\`TIMEOUT_OR_ABORT\`, \`REMOTE_5XX\`, \`REMOTE_4XX\`, \`OTHER_STORAGE_ERROR\`, \`NONE\`) e falha explicitamente quando a persistência/motor não está pronto, sem expor saldos, posições ou credenciais.
+3. Commit \`270316c2e86bbe7ec7c242055687cd7dde1f3a90\` — \`trading-v2/paper.js\`: função \`validatePaperRecovery(previous, stored)\` e retomada a partir do **estado durável recarregado**, sem reexecutar a escrita incerta. Verifica formato básico, \`startingCash\`, cursor sem regressão para cada símbolo e manutenção de travas \`gapLocks\`. Em caso de inconsistência, permanece bloqueado.
+4. Commit \`c2ddd980d3f6525e098e4d4f4ce83b55957b5621\` — \`trading-v2/paper.test.js\`: testes das travas e da recuperação de uma transação de resultado incerto.
+5. Commit \`119f5f6a0df4e8adfa8bee842d7505c23459bbae\` — \`trading-v2/paper.js\`: janela mínima de **5 minutos** entre a falha de escrita e a tentativa de reler o estado durável, para não sobrecarregar o banco.
+6. Commit \`842a2bde2c94e929d60c8465b653e97b251ed591\` — \`trading-v2/paper.test.js\`: ajusta teste para a janela obrigatória de 5 minutos.
+7. Commit \`adf7399fb475e9ad9771d0a74c44a31673b25454\` — \`trading-v2/paper.test.js\`: corrigida a simulação de teste para falhar **apenas na primeira gravação** e então comprovar a retomada; versão final aprovada.
+
+**Comportamento da recuperação:** após erro de persistência, o runner mantém o estado anterior e fica com \`ready=false\`; após pelo menos 5 minutos tenta \`persistence.load()\`. Se o snapshot autoritativo não tiver cursors regressivos nem travas removidas, substitui o estado local, limpa o erro, responde \`recovered:true\` e retoma o processamento **nos ciclos subsequentes**. Se o banco continuar inacessível ou a consistência não puder ser demonstrada, continua bloqueado. A janela de 5 minutos é um mínimo de *backoff*, **não** promessa de disponibilidade.
+
+### Testes e deploy — evidência confirmada
+
+- GitHub Actions **Trading Agent V2 Tests**, run **47622954446**, commit \`adf7399\`: **completed / success**; link https://github.com/wallissonghost-code/trading-agent/actions/runs/47622954446 . Algumas tentativas intermediárias da implementação tiveram CI **failure** (commits \`270316c\`, \`c2ddd98\`, \`119f5f6\`, \`842a2bd\`) e foram corrigidas antes da versão final. Não confundir essas falhas antigas com o estado do commit final.
+- Render deploy \`dep-dcagsn68bjmc7398vgug\` do commit \`adf7399\`: **live**, finalizado em **2026-12-06 07:27:53 UTC** (04:27:53 BRT). Logs mostram \`Paper storage selected: supabase\`, \`Paper storage initialized: supabase\` e serviço publicado. Verificação feita via Render.
+- Monitor GitHub anterior: run **47598799481**, \`success\` às 02:32:58 UTC, mas executado antes do deploy final. **Nenhum run posterior do monitor foi confirmado durante esta revisão**; não deduzir que o monitor executa a cada 10 min sem consultar novamente a agenda e os logs.
+- Supabase cron \`trading-agent-render-health-10m\`, job **3**: \`cron.job_run_details\` registrou \`succeeded\` às **07:07, 07:17 e 07:27 UTC** em 06/12. Isto comprova que o trabalho SQL agendado executou, **não** confirma HTTP 200 de cada request (verificar \`net._http_response\` para isso). A verificação mais antiga de 25/11 já havia confirmado HTTP 200 em duas execuções.
+
+### ÚLTIMO MOVIMENTO DE PRODUÇÃO COMPROVADO — 06/12/2026 04h32 BRT
+
+Consulta **somente leitura** diretamente ao Supabase, aproximadamente **07:32:04–07:32:06 UTC**:
+
+- \`public.trading_paper_states.updated_at = 2026-12-06 07:30:52.449629+00\`;
+- \`state.updatedAt = 2026-12-06T07:30:52.206Z\`;
+- \`state.lastCandle.BTCUSDT = 1796542199999\`, \`ETHUSDT = 1796542199999\`, \`SOLUSDT = 1796542199999\`;
+- \`state.lastError = {}\`;
+- \`state.gapLocks = {"BTCUSDT": true}\`;
+- \`state.trades\` continha **65 operações simuladas** (snapshot com histórico limitado pela aplicação; não assumir que representa todas as linhas da tabela de ledger).
+- Em \`public.trading_paper_decisions\`: última decisão \`2026-12-06 07:30:52.206+00\`; **36 decisões observadas na última hora** envolvendo os **3 símbolos**.
+
+**Conclusão sustentada:** após a publicação de \`adf7399\` às 07:27:53 UTC, ocorreu pelo menos mais um processamento e gravação PAPER dos três mercados às 07:30:52 UTC. Há evidência concreta de continuidade **naquele instante** e da preservação da trava BTC, mas **não** de uptime perfeito, de 7 dias contínuos, de lucratividade, nem de que o fluxo de recuperação por timeout foi exercitado em produção (foi testado em CI com mocks). Não houve reset de carteira, migração paga, envio de ordens reais ou remoção de \`gapLocks\` nesta etapa.
+
+### Estado ao entregar para outro chat
+
+**Implementado e verificado:** código da recuperação por reler estado durável, backoff de 5 min, proteção de cursors e \`gapLocks\`, monitor sanitizado, testes CI aprovados, deploy Render \`live\` e um ciclo posterior salvo no banco. Este checkpoint **é a última alteração de documentação** nesta conversa. O último commit funcional antes dele foi \`adf7399\`.
+
+**Pendências reais e próximas ações recomendadas (nesta ordem):**
+
+1. Reler este checkpoint, buscar o **HEAD atual** da branch, consultar Render deploy e GitHub Actions, e comparar com \`adf7399\`; não assumir que estes IDs continuam sendo os últimos em outro dia.
+2. Verificar \`GET /health\`, \`GET /api/paper\` e \`GET /api/paper-journal\` e consultar Supabase \`trading_paper_states.updated_at\`, \`lastCandle\`, \`lastError\`, \`gapLocks\` e journal. Conferir **novos** candles por símbolo depois de 07:30 UTC e o percentual observado de slots PAPER em 24h e 7d; não fazer backfill retroativo.
+3. Auditar agendamentos de GitHub Actions e Supabase Cron, separar sucesso do job SQL de sucesso HTTP, avaliar se há atrasos, hibernação ou falhas de gravação. \`/health\` HTTP 200 não substitui a observabilidade PAPER.
+4. **Revisão de segurança opcional antes de operação mais prolongada:** adicionar telemetria de tentativas de recuperação com dados não sensíveis, testar cenário com estado durável parcial e parada prolongada, proteger contra corrida de múltiplas instâncias, e registrar melhor distinção entre “serviço online”, “runner pronto” e “candle confirmado”. Não enfraquecer a semântica *fail-closed* nem promover estratégias automaticamente.
+5. Somente depois de estabilizar a coleta, continuar os estudos dos agentes ALPHA/NOVA/ORION, comparação de desempenho por risco, avaliação de estratégia e melhorias no painel premium mobile com abas. Resultados de backtest/shadow não equivalem a fills reais.
+6. A posição BTC em quarentena precisa de investigação administrativa própria; **não desbloquear ou liquidar** sem evidência e procedimento auditável separado.
+7. Manter limite de custo **zero no momento**; jamais contratar Render Starter, ativar ordens reais ou criar infraestrutura paga por inferência. Qualquer mudança de custo requer autorização expressa.
+
+### Instrução curta para colar em outro chat
+
+> Continue o projeto **UN1 Trading Agent V2** no GitHub \`wallissonghost-code/trading-agent\`, branch \`trading-agent-v2\`. Leia primeiro o arquivo \`CONTINUIDADE_PROJETO.md\`, sobretudo a seção **25 — Checkpoint de 06/12/2026**, preservando todo o histórico anterior. Último commit funcional verificado: \`adf7399\` (CI aprovado e Render live). Supabase \`ieaqsfotzsnwjqtppgfd\` confirmou candle PAPER gravado depois do deploy, em 06/12 às 07:30:52 UTC, nos 3 símbolos; 65 trades simulados salvos, \`lastError={}\` e \`gapLocks.BTCUSDT=true\` preservado. Primeiro confira dados atuais e continuidade real do diário/cron; depois evolua os estudos e o painel. Não desbloqueie a posição BTC, não fabrique operações em gaps, não habilite trading real e não gere custos sem autorização.
