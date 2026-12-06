@@ -54,12 +54,29 @@ jobs:
             --retry 1 --retry-delay 3 --retry-all-errors \
             --header 'Accept: application/json' \
             'https://trading-agent-4d0a.onrender.com/api/paper')"
+          # Emit only bounded operational fields, never positions, decisions,
+          # balances or credentials. A healthy HTTP process can have a halted
+          # paper runner; do not disguise that as full service availability.
+          printf '%s' "$paper" | jq -c '{
+            mode, ready, executionEnabled, persistence,
+            storageHealthy: (.storageError == null),
+            storageErrorCategory: (
+              if .storageError == null then "NONE"
+              elif (.storageError | tostring | test("aborted|timeout"; "i")) then "TIMEOUT_OR_ABORT"
+              elif (.storageError | tostring | test("HTTP 5[0-9][0-9]"; "i")) then "REMOTE_5XX"
+              elif (.storageError | tostring | test("HTTP 4[0-9][0-9]"; "i")) then "REMOTE_4XX"
+              else "OTHER_STORAGE_ERROR" end
+            )
+          }'
           printf '%s' "$paper" | jq -e '
             .mode == "PAPER_ONLY"
             and .executionEnabled == false
             and .ready == true
             and .persistence == "supabase"
             and (.storageError == null)
-          ' >/dev/null
+          ' >/dev/null || {
+            echo "::error::Paper runner unavailable or persistence unhealthy. Inspect Render logs and reconcile persisted cursor before recovery."
+            exit 1
+          }
           echo "Paper runner pronto, persistência Supabase selecionada."
           echo "Esta checagem não comprova a continuidade dos candles nem uptime 24/7."
