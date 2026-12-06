@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp,rm } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import { createAccount,snapshot,processCandle,saveAccount,loadAccount,createPaperRunner,classifyPaperEntryBlock,assertPaperCandleContinuity } from './paper.js';
+import { createAccount,snapshot,processCandle,saveAccount,loadAccount,createPaperRunner,validatePaperRecovery,classifyPaperEntryBlock,assertPaperCandleContinuity } from './paper.js';
 import {generateMockCandles} from './engine.js';
 function candles(base=100,end=Date.now()-300000){
  const rows=generateMockCandles(base,60);
@@ -275,4 +275,40 @@ test('runner rolls back paper state on failed atomic candle journal transaction'
  assert.equal(state.ready,false);
  assert.match(state.storageError,/journal transaction rejected/);
  await assert.rejects(()=>runner.runOnce(),/halted/);
+});
+
+test('recovery rejects regressed durable cursors and removed quarantine',()=>{
+ const previous=createAccount();
+ previous.lastCandle.BTCUSDT=1796541899999;
+ previous.gapLocks.BTCUSDT=true;
+ const old=createAccount();
+ assert.throws(()=>validatePaperRecovery(previous,old),/cursor regression/);
+ old.lastCandle.BTCUSDT=previous.lastCandle.BTCUSDT;
+ assert.throws(()=>validatePaperRecovery(previous,old),/gap lock regression/);
+ old.gapLocks.BTCUSDT=true;
+ assert.equal(validatePaperRecovery(previous,old),old);
+});
+test('uncertain paper write reloads durable state without resending the write',async()=>{
+ const cs=candles();
+ let durable=createAccount(),saveCalls=0,readCalls=0;
+ const now=new Date();
+ const runner=createPaperRunner({
+  store:{kind:'supabase',
+    load:async()=>{readCalls++;return structuredClone(durable);},
+    save:async(state)=>{saveCalls++;durable=structuredClone(state);throw Error('This operation was aborted');}
+  },
+  fetchKlines:async()=>({candles:cs}),clock:()=>now
+ });
+ await runner.init();
+ const first=await runner.runOnce();
+ assert.equal(first.ready,false);
+ assert.equal(saveCalls,1);
+ const resumed=await runner.runOnce();
+ assert.equal(resumed.recovered,true);
+ assert.equal(resumed.ready,true);
+ assert.equal(resumed.lastCandle.BTCUSDT,cs.at(-1).closeTime);
+ assert.equal(readCalls,2);
+ assert.equal(saveCalls,1);
+ await runner.runOnce();
+ assert.equal(saveCalls,3);
 });
