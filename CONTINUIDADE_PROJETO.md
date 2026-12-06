@@ -499,3 +499,22 @@ Consulta **somente leitura** diretamente ao Supabase, aproximadamente **07:32:04
 
 **Ponto exato de retomada para outro chat:** primeiro consultar Render e confirmar o deploy `0734082` ativo, depois verificar um candle novo por ativo persistido no Supabase após o deploy e conferir `lastError`, `gapLocks` e report 24h/7d. Auditar se o agendamento do monitor está de fato executando; não confundir `/health` HTTP 200 com o motor PAPER saudável. Caso a recuperação interprocessos seja necessária, projetar controle transacional de exclusão no banco antes de mais instâncias; não pressupor que o mutex local é distribuído. Continuar melhoria de estratégia e painel somente depois de estabilizar a evidência de coleta. Histórico anterior preservado.
 
+---
+
+## 27. Auditoria da continuidade e alerta por diário PAPER — 06/12/2026
+
+**Consulta de produção (~07:35–07:37 UTC):** Render `srv-dc28e4uc6qcc73eq0940` confirmou deploy `dep-dcagvkv3idrs738i903g` **live** em 07:34:38 UTC, contendo a correção de concorrência de `c8f149a` e o teste `0734082`; GitHub Actions dos dois commits concluiu em **success**. A carteira `trading_paper_states` atualizou em **07:35:36.706845 UTC** com último candle `1796542499999` em cada um dos mercados, `lastError={}`, **65 trades no snapshot** e `gapLocks.BTCUSDT=true`. Houve gravação atômica depois do deploy, não apenas resposta de saúde HTTP.
+
+**Auditoria real da lacuna:** o diário tinha **76 candles por mercado nas 24 horas anteriores**, mas a análise de `lag(candle_close_time)` em janela recente encontrou **zero descontinuidades internas** em cada um dos três mercados entre os fechamentos **01:20 e 07:35 UTC** em 06/12 (76 velas consecutivas de 5 minutos). Portanto, a cobertura móvel de **76/288 = 26,39%** não significa perda de ~74% *durante essas seis horas*: inclui 24h anteriores sem a mesma sequência observada. Não inferir causa (hibernação/rede/banco) das ausências anteriores sem correlacionar logs e agendamentos. O diário preserva histórico desde 25/11 e não houve backfill inventado.
+
+**Monitoramento externo confirmado:** `cron.job_run_details` do job Supabase **3** apresentou `succeeded` em **07:07, 07:17 e 07:27 UTC**; `net._http_response` confirmou **HTTP 200**, `timed_out=false`, para estas chamadas e várias anteriores. GitHub Actions também apresentou uma execução `schedule` de monitor, run `47598799481`, **success**, às 02:32:58 UTC. Esses eventos não garantem cobertura futura.
+
+**Próxima melhoria implementada:** commit `28a4509ca3e0373e9fcd42461c22e0965d9c5281` em `.github/workflows/trading-agent-health-monitor.yml`. Além de `GET /health` e `GET /api/paper` com `ready=true`, monitor faz agora `GET /api/paper-journal` **somente leitura** e exige:
+- `ok=true`, modo `PAPER_CANDLE_JOURNAL`, fonte `ATOMIC_PAPER_COMMIT_ONLY` e execução real desativada;
+- exatamente 3 mercados, BTCUSDT/ETHUSDT/SOLUSDT, sem repetição;
+- para cada mercado, `lastPaperCandle` válido, **não mais antigo que 25 minutos**, e sem data futura além de 2 minutos;
+- erro de CI se diário estiver ausente, atrasado ou HTTP inválido, com mensagem de investigação sem credenciais ou detalhes de carteira; relatório impresso só com contagem por mercado.
+
+O check de 25 minutos é **limiar operacional de alerta**, não mudança no motor ou regra de trading; não garante uptime nem resolve causa de futuras interrupções. O limite tolera atrasos pontuais e o despertar do Render Free. A expressão `jq` foi validada com um payload de exemplo usando `jq` local, e workflow disparou por `push` (run **47623754762**); **verificar conclusão deste run antes de declarar a nova checagem validada ponta a ponta**. GitHub cron continua melhor esforço, Supabase cron permanece limitado a `/health`. A única mudança funcional aqui é no workflow, sem reset de saldo, promoção de estratégia, desbloqueio de BTC ou custos.
+
+**Ponto exato para novo chat:** conferir resultado do run GitHub `47623754762`; se falhar, inspecionar logs e corrigir sem reduzir proteção. Confirmar que os novos candles continuam avançando por `trading_paper_candle_journal`, diferenciar cobertura histórica móvel de descontinuidades internas, e então seguir com observabilidade e estudos dos robôs. Preservar `gapLocks.BTCUSDT=true`, operações reais desligadas e Render Free.
