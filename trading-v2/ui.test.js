@@ -105,3 +105,12 @@ test('paper evidence dashboard compares observed atomic journal coverage without
  assert.ok(html.includes("count7+'/2016 candles paper"));
  assert.match(html,/sem inferir lucro ou uptime/);
 });
+
+test('paper agent comparison separates realized drawdown from open-position exposure',()=>{
+ assert.match(html,/Drawdown realizado máximo:/);
+ assert.match(html,/Fator de lucro:/);
+ assert.match(html,/Média por encerramento:/);
+ assert.match(html,/Perda bruta:/);
+ assert.match(html,/drawdown realizado não inclui risco flutuante/);
+ assert.match(html,/p\.partialHistory/);
+});
