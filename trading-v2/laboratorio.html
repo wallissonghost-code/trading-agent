@@ -20,6 +20,7 @@
 <p id="riskStatus" role="status">Aguardando registros.</p>
 <table><thead><tr><th>Robô</th><th>Saídas com indicadores</th><th>Perdas em tendência fraca</th><th>Perdas com RSI ≥65</th><th>Taxas registradas</th></tr></thead><tbody id="riskRows"></tbody></table>
 <p class="hint">PnL realizado já contém as taxas. As taxas exibidas não são deduzidas novamente. Resultados não comprovam causalidade.</p>
+<h3>Comparação dos resultados encerrados</h3><p class="hint">Média líquida por operação; sem aprovação estatística quando qualquer grupo tem menos de 10 saídas.</p><table><thead><tr><th>Robô</th><th>Condição</th><th>Saídas</th><th>Perdas</th><th>Resultado líquido</th><th>Média/saída</th></tr></thead><tbody id="segmentRows"></tbody></table><p class="hint" id="segmentStatus">Aguardando comparação.</p>
 </section>
 <footer><p class="hint" id="limitations">* Drawdown calculado somente sobre operações encerradas; não representa drawdown máximo da carteira. O histórico retornado pela API pode ser parcial.</p></footer>
 <script type="module">
@@ -83,6 +84,19 @@ async function refresh(){
       cell(tr,x.highRsiLosses+'/'+x.highRsiExits);
       cell(tr,fmt(x.sumFees)+' USDT');riskRows.append(tr);
     }
+    const body=$('segmentRows');body.replaceChildren();
+    const names=[['weakTrend','EMA fraca'],['strongerTrend','EMA mais forte'],['highRsi','RSI ≥ 65'],['lowerRsi','RSI abaixo de 65']];
+    for(const x of study.robots)for(const [key,title] of names){
+      const segment=x.segments?.[key];if(!segment)continue;
+      const tr=document.createElement('tr');
+      cell(tr,label[x.symbol]);cell(tr,title);cell(tr,segment.closes);cell(tr,segment.losses);
+      cell(tr,fmt(segment.netPnl)+' USDT');
+      cell(tr,segment.avgPnl===null?'—':fmt(segment.avgPnl)+' USDT');
+      body.append(tr);
+    }
+    $('segmentStatus').textContent=study.robots.every(x=>x.comparisonsReady?.emaSpread&&x.comparisonsReady?.rsi)
+      ?'Amostras mínimas descritivas alcançadas; ainda falta validação prospectiva independente.'
+      :'Amostras insuficientes em um ou mais grupos. Não aprovar filtros com base nesses resultados.';
     $('riskStatus').textContent='Cruzamento de entradas com indicadores registrados. Marcadores exploratórios, sem operações autorizadas.';
   }else $('riskStatus').textContent='Diagnóstico de entradas indisponível.';
   $('status').textContent='Última atualização: '+new Date().toLocaleString('pt-BR')+(report.partialHistory?' • amostra limitada a 100 eventos':'')+'. Nenhuma estratégia foi alterada.';
