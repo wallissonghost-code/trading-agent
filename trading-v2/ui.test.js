@@ -101,7 +101,7 @@ test('paper evidence dashboard compares observed atomic journal coverage without
  assert.match(html,/DIÁRIO ATRASADO/);
  assert.match(html,/PAPER ATIVO • POSIÇÃO PROTEGIDA/);
  assert.match(html,/journalFresh/);
- assert.match(html,/count24\/288/);
- assert.match(html,/count7\/2016/);
+ assert.ok(html.includes("count24+'/288 candles paper"));
+ assert.ok(html.includes("count7+'/2016 candles paper"));
  assert.match(html,/sem inferir lucro ou uptime/);
 });
