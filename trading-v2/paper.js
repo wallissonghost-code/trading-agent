@@ -162,15 +162,45 @@ export async function saveAccount(path,account){
   await writeFile(tmp,JSON.stringify(account),{mode:0o600});
   await rename(tmp,path);
 }
+// After an uncertain remote write, only the durable store may decide the next cursor.
+// Never replay the in-memory candidate or discard previously observed gap locks.
+export function validatePaperRecovery(previous,stored){
+ if(!previous||!stored||stored.schema!==1||stored.startingCash!==previous.startingCash||
+    !Number.isFinite(stored.cash)||stored.cash<0||!Array.isArray(stored.trades)||
+    !stored.positions||!stored.lastCandle||!stored.gapLocks)
+   throw Error('Unsafe paper recovery snapshot');
+ for(const symbol of SYMBOLS){
+   const earlier=previous.lastCandle?.[symbol],later=stored.lastCandle[symbol];
+   if(Number.isSafeInteger(earlier)&&(!Number.isSafeInteger(later)||later<earlier))
+     throw Error('Paper recovery cursor regression: '+symbol);
+   if(previous.gapLocks?.[symbol]&&!stored.gapLocks[symbol])
+     throw Error('Paper recovery gap lock regression: '+symbol);
+ }
+ return stored;
+}
 export function createPaperRunner({path,store=null,fetchKlines=getKlines,clock=()=>new Date()}){
   const persistence=store||{kind:'local_ephemeral',load:()=>loadAccount(path),save:a=>saveAccount(path,a)};
-  let account=null,busy=false,quotes={},storageFault=null;
+  let account=null,busy=false,quotes={},storageFault=null,lastRecoveryAttempt=0;
   return {
     async init(){account=await persistence.load();return this.status();},
     status(){if(!account)return {ready:false,mode:'PAPER_ONLY',executionEnabled:false,persistence:persistence.kind};return {ready:!storageFault,...snapshot(account,quotes),persistence:persistence.kind,storageError:storageFault};},
     async runOnce(){
       if(!account)throw Error('Paper runner not initialized');
-      if(storageFault)throw Error('Paper runner halted after persistence error: '+storageFault);
+      if(storageFault){
+         // Reconcile against authoritative persistence, never retry a potentially
+         // committed write. Delay retries to avoid hammering an unavailable DB.
+         const now=clock().getTime();
+         if(!Number.isFinite(now)||now-lastRecoveryAttempt<5*60*1000)
+           throw Error('Paper runner halted after persistence error: '+storageFault);
+         lastRecoveryAttempt=now;
+         try{
+           const durable=validatePaperRecovery(account,await persistence.load());
+           account=durable;quotes={};storageFault=null;
+           return {recovered:true,reason:'DURABLE_STATE_RELOADED',...this.status()};
+         }catch(error){
+           throw Error('Paper recovery deferred: '+String(error.message||error).slice(0,160));
+         }
+       }
       if(busy)return {skipped:true,reason:'busy'};
       busy=true;
       try{
