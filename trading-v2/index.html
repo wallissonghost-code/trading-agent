@@ -649,19 +649,41 @@ async function refreshPaperEvidence(){
    UNOBSERVED_SHADOW_6H_SLOTS:'Há períodos sem registros da pesquisa em 6h',
    PAPER_CANDLE_JOURNAL_7D_UNAVAILABLE:'Ainda sem diário paper completo por 7 dias'};
   summary.textContent=' • '+report.results.length+' robôs em análise • sem liberação real';
-  status.textContent='Diário real do motor paper: '+(journal?.ok?'gravações atômicas confirmadas desde a ativação':'ainda indisponível')+' • Janela de avaliação: 7 dias completos. Não recuperamos candles antigos artificialmente.';
+  status.textContent='Comparativo de coleta PAPER (ALPHA, NOVA e ORION): '+(journal?.ok?'diário atômico consultado':'diário indisponível')+' • Cobertura 24h/7d por agente, sem inferir lucro ou uptime. Não recuperamos candles antigos artificialmente.';
   root.innerHTML=(report.results||[]).map(r=>{
    const percentage=x=>x===null?'—':Number(x).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
    const gaps=(r.reasons||[]).map(code=>labels[code]||code);
    const paperJournal=journalMarkets[r.symbol];
-   const journalEvidence=paperJournal
-    ?Number(paperJournal.recorded24h||0)+'/288 candles paper (24h) • '+
-     Number(paperJournal.recorded7d||0)+'/2016 candles paper (7 dias)'
+   // Atomic paper journal is independent from shadow research and mocked PnL.
+   const expected24=Number(journal?.expected24h)===288?288:null;
+   const expected7=Number(journal?.expected7d)===2016?2016:null;
+   const count24=Number(paperJournal?.recorded24h);
+   const count7=Number(paperJournal?.recorded7d);
+   const valid24=expected24!==null&&Number.isSafeInteger(count24)&&count24>=0&&count24<=288;
+   const valid7=expected7!==null&&Number.isSafeInteger(count7)&&count7>=0&&count7<=2016;
+   const coverage24=valid24?Number((count24/288*100).toFixed(1)):null;
+   const coverage7=valid7?Number((count7/2016*100).toFixed(1)):null;
+   const lastJournal=Number(paperJournal?.lastPaperCandle);
+   const ageMs=Date.now()-lastJournal;
+   const journalFresh=Number.isSafeInteger(lastJournal)&&lastJournal>0&&ageMs>=-120000&&ageMs<=25*60000;
+   const operationalState=!paperJournal||!valid24||!valid7?'SEM DADOS DO DIÁRIO':
+    !journalFresh?'DIÁRIO ATRASADO':r.paperGapLocked?'PAPER ATIVO • POSIÇÃO PROTEGIDA':'PAPER ATIVO';
+   const journalEvidence=paperJournal&&valid24&&valid7
+    ?count24+'/288 candles paper (24h) • '+count7+'/2016 candles paper (7 dias)'
     :'Diário paper ainda sem confirmação de leitura';
+   const coverageLabel=coverage24===null?'indisponível':
+    coverage24.toLocaleString('pt-BR',{maximumFractionDigits:1})+'% em 24h';
+   const sevenDayLabel=coverage7===null?'indisponível':
+    coverage7.toLocaleString('pt-BR',{maximumFractionDigits:1})+'% em 7 dias';
+   const bar=coverage24===null?'':'<div class="monitor-timeline-track" role="img" aria-label="Cobertura paper das últimas 24 horas: '+
+     esc(coverageLabel)+'" style="height:7px;min-height:7px;overflow:hidden;border-radius:8px">'+
+     '<div style="height:100%;width:'+coverage24+'%;background:#4ba9c9"></div></div>';
    return '<div class="monitor-coverage-card"><strong>'+esc(names[r.symbol]||r.symbol)+'</strong>'+
-    '<div class="monitor-coverage-value">'+(r.paperLastCandleFresh?'CANDLE RECENTE':'VERIFICAR COLETA')+'</div>'+
+    '<div class="monitor-coverage-value">'+esc(operationalState)+'</div>'+
     '<small>Último candle paper: '+(r.paperLastCloseAt?new Date(r.paperLastCloseAt).toLocaleString('pt-BR'):'desconhecido')+'</small>'+
     '<small>Gravação paper confirmada: '+esc(journalEvidence)+'</small>'+
+    '<small>Cobertura atômica: '+esc(coverageLabel)+' • '+esc(sevenDayLabel)+'</small>'+bar+
+    '<small>Último commit de candle: '+(journalFresh?'recente':'não confirmado ou atrasado')+'</small>'+
     '<small>Pesquisa independente: '+percentage(r.shadowCoverage24hPct)+' (24h) • '+percentage(r.shadowCoverage6hPct)+' (6h)</small>'+
     '<small>Posição paper protegida: '+(r.paperGapLocked?'SIM':'não')+'</small>'+
     '<small>Pendências: '+esc(gaps.join(' • '))+'</small></div>';
