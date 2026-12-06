@@ -557,3 +557,29 @@ O check de 25 minutos é **limiar operacional de alerta**, não mudança no moto
 **Publicação:** Render confirmou `a2db523` **live** em 2026-12-06 07:40:41 UTC; no último levantamento o deploy subsequente de `2711ae6` estava em `build_in_progress`. **Antes de afirmar a UI de risco publicada, verificar `2711ae6` live ou deploy posterior que a inclua.**
 
 **Próximos passos para outro chat:** verificar deploy mais recente como live, consumir `/api/performance` e conferir que o painel em celular mostra as métricas da fonte PAPER, inclusive drawdown realizado e suas limitações; verificar atualização do journal e monitor. Ampliar evidências estatísticas antes de propor qualquer refinamento: poucas observações, lacunas históricas e BTC em `gapLocks.BTCUSDT=true`. Preservar PAPER_ONLY, nunca desbloquear BTC, não promover estratégia automaticamente, nenhuma nova cobrança.
+
+---
+
+## 30. Pesquisa de causas de perdas PAPER (stops, alvos e taxas) — 06/12/2026
+
+**Objetivo:** acrescentar diagnóstico observacional de onde vieram os resultados negativos do UN1, sem atribuir causalidade não demonstrada, sem modificar regras de entrada ou risco, sem ordens reais, sem desbloquear BTC em quarentena e sem custos de hospedagem.
+
+**Evidência direta do ledger persistido** (consulta somente leitura ao `public.trading_paper_ledger`, portfolio `main`):
+- **65 registros PAPER** no ledger: 32 encerramentos `SELL` (25 com motivo `STOP_LOSS`, 7 com `TAKE_PROFIT`). O conjunto é pequeno e não comprova uma causa única nem valida uma otimização.
+- ALPHA/BTCUSDT: 3 `STOP_LOSS`, 0 `TAKE_PROFIT`, PnL dos stops **-80,17 USDT simulados**; taxas explícitas **24,76 USDT** em todos os BUY+SELL registrados do BTC (inclui entrada ainda potencialmente aberta; **não** interpretar como taxa só das 3 saídas).
+- NOVA/ETHUSDT: 8 `STOP_LOSS` (PnL **-45,72**), 5 `TAKE_PROFIT` (PnL **+1,76**); taxas explícitas de todos os eventos **10,55 USDT**.
+- ORION/SOLUSDT: 14 `STOP_LOSS` (PnL **-44,93**), 2 `TAKE_PROFIT` (PnL **+0,76**); taxas explícitas de todos os eventos **11,11 USDT**.
+- O motor `trading-v2/paper.js` usa `fee=0.001` (taxa simulada de **0,1% em cada compra e venda**), stop/target por OHLC, e o `realizedPnl` de cada SELL é calculado já descontando `position.cost` (entrada com taxa) e taxa de saída. **Nunca deduzir as taxas do `realizedPnl` novamente.** As somas de taxas abrangem também quaisquer BUY ainda sem SELL e por isso não servem, sozinhas, para atribuir perda causal a taxas.
+- Os resultados negativos estão associados principalmente a encerramentos por stop, mas os dados não separam com segurança qualidade das entradas, regime de mercado, custos, distância do stop, slippage ou presença de gaps. A lógica de seleção permanece inalterada.
+
+**Implementação no GitHub, branch `trading-agent-v2`:**
+1. `9b54808f298753ffc2bc0a46fad259967f1124f2`, `trading-v2/performance.js`: nova função pura `diagnosePaperLosses(trades)`, agrupando por símbolo o número de SELL por `STOP_LOSS`, `TAKE_PROFIT` e outros; PnL de cada grupo, percentual de saídas por stop, taxas registradas totais/entrada/saída e `feeCoverageComplete`. Faltas de taxas reportadas como `null`, não 0 inventado. `causalConclusion:'NOT_ESTABLISHED'`, `autoStrategyChanges:false`, sem mutações.
+2. `de7faf92410fc6675633570ae9fbc754be984946`, `trading-v2/performance.test.js`: testes de atribuição por motivo, diferenciação de taxas, entrada sem saída, ausência de taxas, imutabilidade do ledger, nenhuma liberação real. CI aprovado.
+3. `f7fc392124b9e4d1ae8cfe693f40221d135947fe`, `trading-v2/server.js`: nova rota `GET /api/paper-loss-diagnostics`, **somente leitura**. Fonte: `paperStore.listTrades({limit:100})` do ledger Supabase, com fallback para PAPER local. Marca `partialHistory=true` quando retorna 100 registros, protege contra exceções e não ativa autoestratégias.
+4. `7c8fb2eefb0d7cfc2a3c0a354a82a96c8faf7e08`, `trading-v2/index.html`: novo painel recolhível **Por que os robôs estão perdendo? • PAPER**, na aba Operações junto à comparação de desempenho. Exibe por agente stops, alvos, PnL por motivo e taxas explícitas, com ressalvas de causalidade e dupla contagem.
+5. `dbea9e9d66542b56212fa31b32fd5431f366c9e2`, `trading-v2/ui.test.js`: teste de campos da UI, aviso de amostra parcial e ausência de alterações na estratégia.
+6. GitHub Actions: `9b54808`, `de7faf9`, `f7fc392`, `7c8fb2e` e **`dbea9e9` concluíram com sucesso**, último run `47624257323` (completado/success). Código e interface verificados por CI.
+7. Render: o deploy com a API `f7fc392` foi confirmado `live` às **07:43:42 UTC**; o deploy seguinte `dbea9e9` ainda constava `build_in_progress` na última consulta. **Verificar `dbea9e9` live antes de declarar a nova UI publicada**. Nenhum pedido pago autorizado.
+
+**Próximos passos:** confirmar Render live com o código completo; consultar `GET /api/paper-loss-diagnostics` no serviço e conferir valores e presença de 3 símbolos. Validar o layout no celular. Em seguida, pesquisar o comportamento de entrada/stop por candle/regime de mercado **apenas em modo de estudo separado e replicável**, sem alterar os robôs PAPER atuais, evitar viés de sobrevivência/overfitting e não promover automaticamente configurações. Monitorar continuidade dos candles e manter `gapLocks.BTCUSDT=true`.
+
