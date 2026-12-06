@@ -92,3 +92,16 @@ test('paper quality panel distinguishes atomic paper journal from shadow observa
  assert.match(html,/288 candles paper \(24h\)/);
  assert.match(html,/não recuperamos candles antigos artificialmente/i);
 });
+
+test('paper evidence dashboard compares observed atomic journal coverage without inventing uptime',()=>{
+ assert.match(html,/Comparativo de coleta PAPER \(ALPHA, NOVA e ORION\)/);
+ assert.match(html,/Cobertura atômica:/);
+ assert.match(html,/Cobertura paper das últimas 24 horas/);
+ assert.match(html,/SEM DADOS DO DIÁRIO/);
+ assert.match(html,/DIÁRIO ATRASADO/);
+ assert.match(html,/PAPER ATIVO • POSIÇÃO PROTEGIDA/);
+ assert.match(html,/journalFresh/);
+ assert.match(html,/count24\/288/);
+ assert.match(html,/count7\/2016/);
+ assert.match(html,/sem inferir lucro ou uptime/);
+});
