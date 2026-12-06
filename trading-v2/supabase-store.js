@@ -7,7 +7,9 @@ export function createSupabaseStore({url=process.env.SUPABASE_URL,key=process.en
  const base=new URL('/rest/v1/trading_paper_states',origin);
  const headers={'apikey':key,'Authorization':'Bearer '+key,'content-type':'application/json','accept':'application/json'};
  async function request(method,path,body,{ignoreDuplicates=false}={}){
-   const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),8000);
+   // Slow cold starts must not be mistaken for lost data. On an uncertain write,
+   // the paper runner still fails closed; do not retry non-idempotent requests.
+   const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),20000);
    try{
     const response=await fetchFn(path,{method,headers:{...headers,...(method==='POST'?{'prefer':(ignoreDuplicates?'resolution=ignore-duplicates,return=representation':'resolution=merge-duplicates,return=representation')}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:ctrl.signal});
     const message=await response.text();
