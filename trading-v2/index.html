@@ -1263,7 +1263,15 @@ async function refreshPerformance(){
   ];
   metrics.innerHTML=cards.map(([label,value])=>'<div class="metric"><span>'+label+'</span><strong>'+value+'</strong></div>').join('');
   const labels={BTCUSDT:'ALPHA • BTC',ETHUSDT:'NOVA • ETH',SOLUSDT:'ORION • SOL'};
-  agents.innerHTML=Object.entries(p.bySymbol||{}).map(([symbol,v])=>'<div><span class="muted">'+(labels[symbol]||esc(symbol))+'</span><strong class="'+(v.netPnl>=0?'positive':'negative')+'">'+signed(v.netPnl)+'</strong><span>'+v.closed+' operações encerradas • '+displayPct(v.winRate)+' acerto</span></div>').join('');
+  const riskUsd=n=>n===null||!Number.isFinite(Number(n))?'—':usd(Number(n));
+  agents.innerHTML=Object.entries(p.bySymbol||{}).map(([symbol,v])=>
+   '<div style="min-width:0;overflow-wrap:anywhere"><span class="muted">'+(labels[symbol]||esc(symbol))+'</span>'+
+   '<strong class="'+(v.netPnl>=0?'positive':'negative')+'">'+signed(v.netPnl)+'</strong>'+
+   '<span>'+v.closed+' operações encerradas • '+displayPct(v.winRate)+' acerto</span>'+
+   '<small>Fator de lucro: '+(v.profitFactor===null?'—':Number(v.profitFactor).toLocaleString('pt-BR'))+
+   ' • Média por encerramento: '+riskUsd(v.averageRealizedPnl)+'</small>'+
+   '<small>Drawdown realizado máximo: '+riskUsd(v.maxRealizedDrawdown)+
+   ' • Perda bruta: '+riskUsd(v.grossLoss)+'</small></div>').join('');
   const points=p.curve||[];
   if(points.length<2){chart.innerHTML='<text x="22" y="90" fill="#90a6bf" font-size="14">Aguardando a primeira operação virtual encerrada...</text>';}
   else {
@@ -1274,7 +1282,7 @@ async function refreshPerformance(){
    const end=xy.at(-1);
    chart.innerHTML='<line x1="28" y1="153" x2="695" y2="153" stroke="#3a546e"/><path d="'+path+'" fill="none" stroke="#38dfa6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+end.x+'" cy="'+end.y+'" r="4" fill="#38dfa6"/><text x="30" y="19" fill="#91a1b9" font-size="12">'+usd(top)+'</text><text x="30" y="169" fill="#91a1b9" font-size="12">'+usd(bottom)+'</text>';
   }
-  note.textContent='Resultado realizado: '+signed(p.netPnl)+' • Fator de lucro: '+(p.profitFactor===null?'—':p.profitFactor.toLocaleString('pt-BR'))+' • '+(p.partialHistory?'Estatísticas parciais: apenas os últimos 100 eventos.':'Base: operações virtuais encerradas.')+' Sem posições abertas na curva. Aprendizado automático e notícias ainda não controlam entradas.';
+  note.textContent='Resultado realizado: '+signed(p.netPnl)+' • Fator de lucro: '+(p.profitFactor===null?'—':p.profitFactor.toLocaleString('pt-BR'))+' • '+(p.partialHistory?'Estatísticas parciais: apenas os últimos 100 eventos.':'Base: operações virtuais encerradas.')+' Comparação por agente usa apenas PnL encerrado: drawdown realizado não inclui risco flutuante de posições abertas nem comprova rentabilidade futura. Aprendizado automático e notícias ainda não controlam entradas.';
  }catch(e){metrics.innerHTML='<div class="metric">Estatísticas indisponíveis</div>';note.textContent=e.message;}
 }
 $('toggle').addEventListener('click',sync);
