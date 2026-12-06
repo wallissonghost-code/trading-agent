@@ -534,3 +534,26 @@ O check de 25 minutos é **limiar operacional de alerta**, não mudança no moto
 - Todo o histórico anterior foi mantido. O monitor GitHub por diário PAPER (commit `28a4509`, run `47623754762` success) segue intacto; `paper.js` segue PAPER_ONLY, concorrência protegida e posição BTC em quarentena.
 
 **Próximo ponto de trabalho:** confirmar último deploy `c51d8e0` como `live`; abrir a aba **Painel > Qualidade do teste dos robôs • PAPER** no celular e verificar visualização das três barras e textos em tela estreita. Prosseguir com auditoria de cobertura 24h/7d com registros reais, verificar cron agendado e distinguir intervalos históricos sem candles de interrupções efetivas. Para comparação de **desempenho** (PnL/risco), buscar e validar histórico real de trades simulados em `/api/performance`, não usar `/api/status` (sintético) como fonte. Nenhuma autorização foi concedida para trading real ou upgrade de hospedagem.
+
+---
+
+## 29. Comparação de desempenho PAPER por robô — 06/12/2026
+
+**Pedido:** avançar do diagnóstico de disponibilidade para métricas de lucro/prejuízo e risco dos agentes, **somente com trades PAPER encerrados e persistidos**, sem usar `/api/status` (fonte sintética), sem mudar estratégias, permitir dinheiro real ou contratar serviço pago.
+
+**Alterações:**
+- Commit `a2db523b2a3cafe963a4afa202275752e01e2b48` no módulo `trading-v2/performance.js`: amplia `bySymbol` de ALPHA/BTC, NOVA/ETH e ORION/SOL com `grossProfit`, `grossLoss`, `profitFactor`, `averageRealizedPnl`, `maxRealizedDrawdown` e sinalização `riskBasis='closed_paper_trades_only'`, `openPositionsExcluded=true`. Drawdown é calculado no cumulativo realizado cronológico desde zero para cada símbolo; **não** atribui capital da carteira compartilhada aos agentes nem marca perdas flutuantes. Zero trades => métricas amostrais nulas; fator de lucro sem perdas => `null`, não infinito fictício.
+- Commit `e6fb25a15233a50960ddbe8354efd31a830c361e` em `trading-v2/performance.test.js`: testes de taxas, perdas, drawdown cronológico, ausência de trades e imutabilidade do ledger. CI **success** no run `47624000088`.
+- Commit `cc24ed6666b27d613d9904cb4f843d1e51115553` em `trading-v2/index.html`: seção de desempenho na aba Operações agora apresenta PnL encerrado, número de operações, acerto, fator de lucro, média por operação, perda bruta e drawdown realizado máximo por robô. Aviso explícito: não inclui risco de posições abertas e não implica rentabilidade futura. Mantida UI compacta e informativa em celular.
+- Commit `2711ae6f5018918295257242044c21a4add21e8c` em `trading-v2/ui.test.js`: valida que comparativo contém métricas e ressalvas de risco. **CI de versão final run `47624019891` = completed/success**; testes da UI anterior run `47624012876` também passaram.
+- Rota `GET /api/performance` **já existia** e continua consumindo `paperStore.listTrades({limit:100})` do Supabase `trading_paper_ledger` em ordem decrescente de execução; o cálculo reorganiza cronologicamente somente a amostra recente de no máximo 100 registros. `partialHistory=true` quando recebe exatamente 100 registros. **Não concluir que 100 eventos significa que todo o ledger foi consultado**. Nenhuma gravação nova foi feita no Supabase.
+
+**Auditoria do ledger real PAPER em produção (~07:41 UTC):** tabela `public.trading_paper_ledger`, carteira `main`, possuía **65 registros totais**, sendo **32 encerramentos SELL** em 3 símbolos. Somente PnL realizado, em unidades USDT simuladas:
+- ALPHA/BTCUSDT: **3 fechamentos**, PnL **-80,17**, taxa de acerto **0%**, média por encerramento **-26,72**, perda bruta **80,17**;
+- NOVA/ETHUSDT: **13 fechamentos**, PnL **-43,96**, taxa de acerto **38,46%**, média **-3,38**, ganhos brutos **1,76**, perdas brutas **45,72**;
+- ORION/SOLUSDT: **16 fechamentos**, PnL **-44,17**, taxa de acerto **12,50%**, média **-2,76**, ganhos brutos **0,76**, perdas brutas **44,93**.
+- PnL realizado combinado da amostra: **-168,30 USDT simulados**, sem considerar resultado flutuante de posições abertas, impostos ou equivalência com dinheiro real. São **amostras pequenas e negativas**; não recomendar automaticamente execução real nem “melhor agente” definitivo. A consulta SQL não calculou drawdown por símbolo: esse indicador é obtido na nova `/api/performance`, e seu valor ainda precisa ser verificado após o deploy.
+
+**Publicação:** Render confirmou `a2db523` **live** em 2026-12-06 07:40:41 UTC; no último levantamento o deploy subsequente de `2711ae6` estava em `build_in_progress`. **Antes de afirmar a UI de risco publicada, verificar `2711ae6` live ou deploy posterior que a inclua.**
+
+**Próximos passos para outro chat:** verificar deploy mais recente como live, consumir `/api/performance` e conferir que o painel em celular mostra as métricas da fonte PAPER, inclusive drawdown realizado e suas limitações; verificar atualização do journal e monitor. Ampliar evidências estatísticas antes de propor qualquer refinamento: poucas observações, lacunas históricas e BTC em `gapLocks.BTCUSDT=true`. Preservar PAPER_ONLY, nunca desbloquear BTC, não promover estratégia automaticamente, nenhuma nova cobrança.
