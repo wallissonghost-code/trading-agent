@@ -7,7 +7,7 @@ import { summarizeGapReconciliation } from './gap-reconciliation.js';
 import { buildGapReviewPlan } from './gap-review-plan.js';
 import { authorizeReviewRequest } from './admin-access.js';
 import { createSupabaseStore } from './supabase-store.js';
-import { performance } from './performance.js';
+import { performance, diagnosePaperLosses } from './performance.js';
 import { summarizeSignalOutcomes } from './signal-evaluation.js';
 import { runStrategyLab } from './strategy-lab.js';
 import { getMultiweekHistory } from './historical-market.js';
@@ -589,6 +589,16 @@ else if(path==='/api/performance'){
     const summary=performance(recent,paper.status().startingCash||10000);
     data={ok:true,...summary,partialHistory:recent.length===100,historyLimit:100};
   }catch(err){data={ok:false,error:'Estatísticas indisponíveis',mode:'PAPER_ONLY'};console.error('Performance read error:',String(err.message||err).slice(0,130));}
+}
+else if(path==='/api/paper-loss-diagnostics'){
+ try{
+  const recent=paperStore?.listTrades?await paperStore.listTrades({limit:100}):paper.status().trades||[];
+  const diagnosis=diagnosePaperLosses(recent);
+  data={ok:true,...diagnosis,partialHistory:recent.length===100,historyLimit:100};
+ }catch(error){
+  console.error('Paper loss diagnostics read error:',String(error.message||error).slice(0,120));
+  data={ok:false,mode:'PAPER_LOSS_RESEARCH_ONLY',error:'Diagnóstico de perdas paper indisponível',realOrdersEnabled:false};
+ }
 }
 else if(path==='/api/research-risk')data=await getResearchRiskDiagnostics();
 else if(path==='/api/monitor-timeline')data=await getMonitoringTimeline();
