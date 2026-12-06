@@ -32,3 +32,26 @@ test('rejects invalid config and preserves original records',()=>{
  diagnosePaperEntries(trade,[]);
  assert.equal(JSON.stringify(trade),before);
 });
+
+test('compares both EMA and RSI buckets without premature approval',()=>{
+ const events=[],decisions=[];
+ for(let i=0;i<4;i++){
+  const symbol='SOLUSDT',close=1000+i,ts=Date.UTC(2026,11,1,10,i*2);
+  events.push({...event(symbol,'BUY',new Date(ts).toISOString()),candleCloseTime:close});
+  events.push({...event(symbol,'SELL',new Date(ts+60000).toISOString(),i%2===0?-2:1),candleCloseTime:close+1});
+  decisions.push({...decision(symbol,i%2===0?100.1:102,100,1,i%2===0?68:58),candleCloseTime:close});
+ }
+ const x=diagnosePaperEntries(events,decisions).robots[2];
+ assert.equal(x.segments.weakTrend.closes,2);
+ assert.equal(x.segments.weakTrend.losses,2);
+ assert.equal(x.segments.highRsi.netPnl,-4);
+ assert.equal(x.segments.lowerRsi.avgPnl,1);
+ assert.equal(x.comparisonsReady.emaSpread,false);
+ assert.equal(x.comparisonsReady.rsi,false);
+});
+test('empty groups return null averages rather than zero-probability claims',()=>{
+ const x=diagnosePaperEntries([],[]).robots[2];
+ assert.equal(x.segments.weakTrend.winRatePct,null);
+ assert.equal(x.segments.lowerRsi.avgPnl,null);
+ assert.equal(x.comparisonsReady.rsi,false);
+});
