@@ -79,4 +79,35 @@ jobs:
             exit 1
           }
           echo "Paper runner pronto, persistência Supabase selecionada."
-          echo "Esta checagem não comprova a continuidade dos candles nem uptime 24/7."
+          # A ready runner can still be stalled. Check the actual atomic candle
+          # journal for all three markets, not synthetic agent/status payloads.
+          journal="$(curl --fail --silent --show-error --location \
+            --connect-timeout 15 --max-time 45 \
+            --retry 1 --retry-delay 3 --retry-all-errors \
+            --header 'Accept: application/json' \
+            'https://trading-agent-4d0a.onrender.com/api/paper-journal')"
+          # Keep operational output bounded: never log the full journal or trades.
+          printf '%s' "$journal" | jq -c '{
+            journalHealthy: (.ok == true and .mode == "PAPER_CANDLE_JOURNAL"),
+            source, expected24h,
+            marketCount: (.markets | if type == "array" then length else 0 end),
+            markets: [.markets[]? | {symbol, recorded24h}]
+          }'
+          now_ms="$(($(date -u +%s)*1000))"
+          printf '%s' "$journal" | jq -e --argjson now_ms "$now_ms" '
+            .ok == true
+            and .mode == "PAPER_CANDLE_JOURNAL"
+            and .source == "ATOMIC_PAPER_COMMIT_ONLY"
+            and .realOrdersEnabled == false
+            and (.markets | type == "array" and length == 3)
+            and ([.markets[].symbol] | sort == ["BTCUSDT","ETHUSDT","SOLUSDT"])
+            and all(.markets[]; (.lastPaperCandle | type == "number")
+              and .lastPaperCandle > 0
+              and .lastPaperCandle <= ($now_ms + 120000)
+              and ($now_ms - .lastPaperCandle) <= 1500000)
+          ' >/dev/null || {
+            echo "::error::Paper candle journal has a stale/missing market (>25 min) or is unavailable. Check Supabase atomic commits and Render logs; do not backfill or unlock gaps."
+            exit 1
+          }
+          echo "Diário paper confirmado: 3 mercados com candle atomicamente gravado nos últimos 25 minutos."
+          echo "Este monitor verifica apenas frescor, não comprova cobertura 24h/7d ou uptime ininterrupto."
