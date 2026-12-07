@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {performance,diagnosePaperLosses} from './performance.js';
+import {performance,diagnosePaperLosses,researchPaperRoundTrips} from './performance.js';
 test('empty portfolio analytics never invent results',()=>{
  const r=performance([]);
  assert.equal(r.closed,0);assert.equal(r.winRate,null);
@@ -90,4 +90,50 @@ test('missing fees are explicitly unknown instead of misleading zero',()=>{
  const p=diagnosePaperLosses([{symbol:'SOLUSDT',side:'SELL',reason:'STOP_LOSS',realizedPnl:-12}]);
  assert.equal(p.bySymbol.SOLUSDT.recordedFees,null);
  assert.equal(p.bySymbol.SOLUSDT.feeCoverageComplete,false);
+});
+
+test('round-trip research separates gross price movement, fees and holding time',()=>{
+ const start=1800000299999;
+ const t=(symbol,side,offset,price,fee,pnl,reason)=>({
+  symbol,side,candleCloseTime:start+offset*300000,price,fee,
+  quantity:1,realizedPnl:pnl,reason,simulated:true
+ });
+ const ledger=[
+  t('BTCUSDT','SELL',3,90,0.1,-10.2,'STOP_LOSS'),
+  t('BTCUSDT','BUY',0,100,0.1,null,'EMA_RSI_WATCH_LONG'),
+  t('BTCUSDT','BUY',4,100,0.1,null,'EMA_RSI_WATCH_LONG'),
+  t('BTCUSDT','SELL',6,105,0.1,4.8,'TAKE_PROFIT'),
+  t('ETHUSDT','SELL',1,75,0.1,-3,'STOP_LOSS')
+ ];
+ const original=structuredClone(ledger);
+ const r=researchPaperRoundTrips(ledger),b=r.bySymbol.BTCUSDT;
+ assert.equal(b.matched,2);
+ assert.equal(b.stops,1);
+ assert.equal(b.targets,1);
+ assert.equal(b.netPnl,-5.4);
+ assert.equal(b.grossPriceMove,-5);
+ assert.equal(b.pairedFees,0.4);
+ assert.equal(b.averageStopHoldMinutes,15);
+ assert.equal(b.averageTargetHoldMinutes,10);
+ assert.equal(b.stopDistanceFromEntry,null);
+ assert.equal(b.entryVolatilityATR,null);
+ assert.equal(r.bySymbol.ETHUSDT.unmatchedExits,1);
+ assert.equal(r.autoStrategyChanges,false);
+ assert.equal(r.realOrdersEnabled,false);
+ assert.deepEqual(ledger,original);
+});
+test('round trip integrity excludes mismatched, duplicated, ambiguous and missing data',()=>{
+ const mk=(side,close,quantity,fee,pnl)=>({side,symbol:'SOLUSDT',candleCloseTime:close,quantity,price:10,fee,realizedPnl:pnl});
+ const one=1800000299999;
+ const qty=researchPaperRoundTrips([mk('BUY',one,1,0.01,null),mk('SELL',one+300000,2,0.02,-0.03)]);
+ assert.equal(qty.bySymbol.SOLUSDT.invalidPairs,1);
+ assert.equal(qty.bySymbol.SOLUSDT.matched,0);
+ const double=researchPaperRoundTrips([mk('BUY',one,1,0.01,null),mk('BUY',one+300000,1,0.01,null),mk('SELL',one+600000,1,0.01,-0.02)]);
+ assert.equal(double.bySymbol.SOLUSDT.invalidPairs,1);
+ const fees=researchPaperRoundTrips([mk('BUY',one,1,null,null),mk('SELL',one+300000,1,0.01,-0.01)]);
+ assert.equal(fees.bySymbol.SOLUSDT.invalidPairs,1);
+ const missing=researchPaperRoundTrips([mk('BUY',one,1,0.01,null),mk('SELL',one+300000,1,0.01,null)]);
+ assert.equal(missing.bySymbol.SOLUSDT.invalidPairs,1);
+ const open=researchPaperRoundTrips([mk('BUY',one,1,0.01,null)]);
+ assert.equal(open.bySymbol.SOLUSDT.unmatchedEntries,1);
 });
