@@ -125,3 +125,13 @@ test('loss diagnostics only describe PAPER stop exits and fees',()=>{
  assert.match(html,/amostra parcial de até 100 eventos/);
  assert.match(html,/não altera estratégias nem deduz causalidade/i);
 });
+
+test('validated entry exit research explains data gaps without changing PAPER strategy',()=>{
+ assert.match(html,/id="paperEntryResearchPanel"/);
+ assert.match(html,/id="paperEntryResearchRows"/);
+ assert.match(html,/fetch\('\/api\/paper-entry-research'/);
+ assert.match(html,/function refreshPaperEntryResearch/);
+ assert.match(html,/pares validados/);
+ assert.match(html,/Distância original do stop e ATR na entrada: não disponíveis/);
+ assert.match(html,/não prova a causa das perdas nem altera decisões/);
+});
