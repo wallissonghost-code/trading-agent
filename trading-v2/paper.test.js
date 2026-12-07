@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp,rm } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import { createAccount,snapshot,processCandle,saveAccount,loadAccount,createPaperRunner,validatePaperRecovery,classifyPaperEntryBlock,assertPaperCandleContinuity } from './paper.js';
+import { createAccount,snapshot,processCandle,saveAccount,loadAccount,createPaperRunner,validatePaperRecovery,classifyPaperEntryBlock,assertPaperCandleContinuity,buildPaperEntryEvidence } from './paper.js';
 import {generateMockCandles} from './engine.js';
 function candles(base=100,end=Date.now()-300000){
  const rows=generateMockCandles(base,60);
@@ -344,4 +344,54 @@ test('recovery mutex prevents simultaneous reload and candle processing',async()
  assert.equal(loads,2);
  await runner.runOnce();
  assert.equal(saves,3);
+});
+
+test('future paper BUY evidence captures exact placed stop target and indicators only',()=>{
+ const pos={entry:100,stop:96,take:108,quantity:1,cost:100.1};
+ const signal={atr14:2,rsi14:61,ema9:99.5,ema21:98.4};
+ const at=1800000299999,position=structuredClone(pos),frozen=structuredClone(signal);
+ const evidence=buildPaperEntryEvidence(pos,signal,at);
+ assert.equal(evidence.version,1);
+ assert.equal(evidence.source,'RECORDED_AT_PAPER_ENTRY');
+ assert.equal(evidence.strategy,'EMA_RSI_V1');
+ assert.equal(evidence.entryCandleCloseTime,at);
+ assert.equal(evidence.initialStop,96);
+ assert.equal(evidence.initialTarget,108);
+ assert.equal(evidence.stopDistance,4);
+ assert.equal(evidence.targetDistance,8);
+ assert.equal(evidence.stopDistancePct,4);
+ assert.equal(evidence.targetDistancePct,8);
+ assert.equal(evidence.stopDistanceAtr,2);
+ assert.equal(evidence.atr14,2);
+ assert.equal(evidence.rsi14,61);
+ assert.equal(evidence.ema9,99.5);
+ assert.equal(evidence.ema21,98.4);
+ assert.equal(evidence.feeRate,0.001);
+ assert.equal(evidence.simulated,true);
+ assert.deepEqual(pos,position);
+ assert.deepEqual(signal,frozen);
+});
+test('missing indicator measurements remain null, never fabricated',()=>{
+ const e=buildPaperEntryEvidence({entry:50,stop:48,take:54},{atr14:NaN,rsi14:undefined,ema9:Infinity,ema21:0},1800000299999);
+ assert.equal(e.atr14,null);
+ assert.equal(e.rsi14,null);
+ assert.equal(e.ema9,null);
+ assert.equal(e.stopDistanceAtr,null);
+ assert.equal(e.ema21,0);
+});
+test('enriched BUY metadata persists unchanged and does not amend older trades',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'paper-entry-evidence-')),path=join(dir,'portfolio.json');
+ try{
+  const account=createAccount();
+  const legacy={side:'BUY',symbol:'BTCUSDT',price:100,fee:0.1,simulated:true};
+  account.trades.push(legacy);
+  const entryEvidence=buildPaperEntryEvidence({entry:100,stop:95,take:110},{atr14:1.25,rsi14:62,ema9:101,ema21:99},1800000299999);
+  account.trades.unshift({side:'BUY',symbol:'ETHUSDT',price:100,fee:0.1,simulated:true,entryEvidence});
+  account.gapLocks.BTCUSDT=true;
+  await saveAccount(path,account);
+  const restored=await loadAccount(path);
+  assert.deepEqual(restored.trades[0].entryEvidence,entryEvidence);
+  assert.deepEqual(restored.trades[1],legacy);
+  assert.equal(restored.gapLocks.BTCUSDT,true);
+ }finally{await rm(dir,{force:true,recursive:true});}
 });
