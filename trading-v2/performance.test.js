@@ -137,3 +137,30 @@ test('round trip integrity excludes mismatched, duplicated, ambiguous and missin
  const open=researchPaperRoundTrips([mk('BUY',one,1,0.01,null)]);
  assert.equal(open.bySymbol.SOLUSDT.unmatchedEntries,1);
 });
+
+test('future entry evidence is included only from explicitly recorded and verified BUY data',()=>{
+ const start=1800000299999;
+ const buy={symbol:'ETHUSDT',side:'BUY',candleCloseTime:start,time:'2027-01-01T00:00:00Z',
+  quantity:1,price:100,fee:0.1,realizedPnl:null,entryEvidence:{
+   version:1,source:'RECORDED_AT_PAPER_ENTRY',entryCandleCloseTime:start,
+   initialStop:95,initialTarget:110,atr14:2.5
+  }};
+ const sell={symbol:'ETHUSDT',side:'SELL',candleCloseTime:start+300000,quantity:1,price:103,fee:0.1,
+  realizedPnl:2.8,reason:'TAKE_PROFIT'};
+ const r=researchPaperRoundTrips([sell,buy]).bySymbol.ETHUSDT;
+ assert.equal(r.matched,1);
+ assert.equal(r.entriesWithEvidence,1);
+ assert.equal(r.stopDistanceFromEntry,5);
+ assert.equal(r.targetDistanceFromEntry,10);
+ assert.equal(r.entryVolatilityATR,2.5);
+ assert.equal(r.averageStopDistanceAtr,2);
+ assert.equal(r.evidenceCoveragePct,100);
+ const legacy=researchPaperRoundTrips([sell,{...buy,entryEvidence:undefined}]).bySymbol.ETHUSDT;
+ assert.equal(legacy.matched,1);
+ assert.equal(legacy.entriesWithEvidence,0);
+ assert.equal(legacy.entryVolatilityATR,null);
+ assert.equal(legacy.stopDistanceFromEntry,null);
+ assert.equal(legacy.evidenceCoveragePct,0);
+ const tampered=researchPaperRoundTrips([sell,{...buy,entryEvidence:{...buy.entryEvidence,entryCandleCloseTime:start+300000}}]).bySymbol.ETHUSDT;
+ assert.equal(tampered.entriesWithEvidence,0);
+});
