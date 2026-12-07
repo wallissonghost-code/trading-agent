@@ -112,7 +112,9 @@ export function researchPaperRoundTrips(trades=[]){
   const ep=Number(b.price),xp=Number(t.price);
   const entryFee=Number(b.fee),exitFee=Number(t.fee);
   const pnl=Number(t.realizedPnl);
-  if(entry.ambiguous||!Number.isFinite(ms)||!Number.isFinite(entry.ms)||ms<=entry.ms||
+  if(entry.ambiguous||t.realizedPnl===null||t.realizedPnl===undefined||
+   b.fee===null||b.fee===undefined||t.fee===null||t.fee===undefined||
+   !Number.isFinite(ms)||!Number.isFinite(entry.ms)||ms<=entry.ms||
    ![quantity,entryQuantity,ep,xp,entryFee,exitFee,pnl].every(Number.isFinite)||
    quantity<=0||entryQuantity<=0||ep<=0||xp<=0||entryFee<0||exitFee<0||
    Math.abs(quantity-entryQuantity)>Math.max(1e-8,quantity*1e-6)){
