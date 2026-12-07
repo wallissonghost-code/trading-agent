@@ -132,6 +132,9 @@ test('validated entry exit research explains data gaps without changing PAPER st
  assert.match(html,/fetch\('\/api\/paper-entry-research'/);
  assert.match(html,/function refreshPaperEntryResearch/);
  assert.match(html,/pares validados/);
- assert.match(html,/Distância original do stop e ATR na entrada: não disponíveis/);
+ assert.match(html,/Entradas com evidência original:/);
+ assert.match(html,/Stop inicial \(% do preço\)/);
+ assert.match(html,/ATR na entrada:/);
+ assert.match(html,/Dados antigos sem evidência não são reconstruídos/);
  assert.match(html,/não prova a causa das perdas nem altera decisões/);
 });
