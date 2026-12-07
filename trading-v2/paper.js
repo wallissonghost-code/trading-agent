@@ -32,6 +32,26 @@ export function assertPaperCandleContinuity(candles,{required=minContinuousPaper
 // Diagnostics only: this classifies why a paper order failed; it never changes sizing or limits.
 export const classifyPaperEntryBlock=({exposureBudget,minNotional=10})=>
  Number.isFinite(exposureBudget)&&exposureBudget<minNotional?'PORTFOLIO_EXPOSURE_LIMIT':'CAPITAL_OR_RISK_LIMIT';
+// Immutable, observational entry evidence for future PAPER BUY fills only.
+// Additive JSON metadata: no change to signals, sizing, fills or account schema.
+export function buildPaperEntryEvidence(position,signal,candleCloseTime){
+ const finite=x=>Number.isFinite(x)?x:null;
+ const entry=position.entry,stop=position.stop,take=position.take;
+ const distance=entry-stop;
+ return {
+  version:1,source:'RECORDED_AT_PAPER_ENTRY',strategy:'EMA_RSI_V1',
+  entryCandleCloseTime:candleCloseTime,
+  initialStop:stop,initialTarget:take,
+  stopDistance:round(distance,8),
+  targetDistance:round(take-entry,8),
+  stopDistancePct:round(distance/entry*100,4),
+  targetDistancePct:round((take-entry)/entry*100,4),
+  atr14:finite(signal.atr14),rsi14:finite(signal.rsi14),
+  ema9:finite(signal.ema9),ema21:finite(signal.ema21),
+  stopDistanceAtr:signal.atr14>0?round(distance/signal.atr14,4):null,
+  marketCandleClose:entry,feeRate:fee,simulated:true
+ };
+}
 export const createAccount=()=>({schema:1,startingCash:10000,cash:10000,realizedPnl:0,realizedBySymbol:{},lastMarks:{},lastDecision:null,lastDecisions:{},positions:{},trades:[],lastCandle:{},lastError:{},dataGaps:{},gapLocks:{},updatedAt:null});
 export function snapshot(account, quotes={}){
   const positions=Object.values(account.positions).map(p=>{const markPrice=quotes[p.symbol]||account.lastMarks?.[p.symbol]||p.entry;return {...p,markPrice,unrealizedPnl:round((markPrice-p.entry)*p.quantity - p.entry*p.quantity*fee - markPrice*p.quantity*fee,2)};});
@@ -131,7 +151,10 @@ export function processCandle(account,symbol,candles,{now=new Date().toISOString
       const cost=notional*(1+fee);
       account.cash=round(account.cash-cost,8);
       account.positions[symbol]={symbol,entry:c.close,stop:round(stop),take:round(c.close+2*(c.close-stop)),quantity:round(quantity),cost:round(cost),openedAt:now,entryCandle:c.closeTime};
-      account.trades.unshift({symbol,side:'BUY',reason:'EMA_RSI_WATCH_LONG',price:c.close,quantity:round(quantity),fee:round(notional*fee,8),realizedPnl:null,time:now,candleCloseTime:c.closeTime,simulated:true});
+      // Store observed entry parameters in the same atomic PAPER candle commit.
+      // Never reconstruct metadata for old trades or change stop/target mechanics.
+      const entryEvidence=buildPaperEntryEvidence(account.positions[symbol],signal,c.closeTime);
+      account.trades.unshift({symbol,side:'BUY',reason:'EMA_RSI_WATCH_LONG',price:c.close,quantity:round(quantity),fee:round(notional*fee,8),realizedPnl:null,time:now,candleCloseTime:c.closeTime,simulated:true,entryEvidence});
       decision.action='BUY';decision.reason='EMA_RSI_WATCH_LONG';
     }else{
       decision.reason=classifyPaperEntryBlock({exposureBudget});
