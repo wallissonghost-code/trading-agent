@@ -87,7 +87,8 @@ export function researchPaperRoundTrips(trades=[]){
   matched:0,unmatchedExits:0,unmatchedEntries:0,invalidPairs:0,
   stops:0,targets:0,otherExits:0,netPnl:0,grossPriceMove:0,
   pairedFees:0,stopHoldMinutes:0,targetHoldMinutes:0,
-  stopGrossMove:0,targetGrossMove:0,stopFees:0,targetFees:0
+  stopGrossMove:0,targetGrossMove:0,stopFees:0,targetFees:0,
+  entriesWithEvidence:0,stopDistancePercentSum:0,targetDistancePercentSum:0,entryAtrSum:0,stopDistanceAtrSum:0
  }]));
  const pending=new Map();
  const stamp=t=>Number.isSafeInteger(t?.candleCloseTime)?t.candleCloseTime:Date.parse(t?.time);
@@ -127,6 +128,18 @@ export function researchPaperRoundTrips(trades=[]){
   const duration=(ms-entry.ms)/60000;
   row.matched++;
   row.netPnl+=pnl;row.grossPriceMove+=gross;row.pairedFees+=fees;
+  const e=b.entryEvidence;
+  if(e?.source==='RECORDED_AT_PAPER_ENTRY'&&e.version===1&&
+     e.entryCandleCloseTime===b.candleCloseTime&&
+     Number.isFinite(e.initialStop)&&e.initialStop>0&&e.initialStop<ep&&
+     Number.isFinite(e.initialTarget)&&e.initialTarget>ep&&
+     Number.isFinite(e.atr14)&&e.atr14>0){
+    row.entriesWithEvidence++;
+    row.stopDistancePercentSum+=(ep-e.initialStop)/ep*100;
+    row.targetDistancePercentSum+=(e.initialTarget-ep)/ep*100;
+    row.entryAtrSum+=e.atr14;
+    row.stopDistanceAtrSum+=(ep-e.initialStop)/e.atr14;
+  }
   if(t.reason==='STOP_LOSS'){
    row.stops++;row.stopHoldMinutes+=duration;row.stopGrossMove+=gross;row.stopFees+=fees;
   }else if(t.reason==='TAKE_PROFIT'){
@@ -145,12 +158,17 @@ export function researchPaperRoundTrips(trades=[]){
    averageStopGrossMove:r.stops?round(r.stopGrossMove/r.stops):null,
    averageTargetGrossMove:r.targets?round(r.targetGrossMove/r.targets):null,
    stopExitFees:round(r.stopFees),targetExitFees:round(r.targetFees),
-   stopDistanceFromEntry:null,targetDistanceFromEntry:null,
-   entryVolatilityATR:null,causalInference:'NOT_ESTABLISHED'
+   entriesWithEvidence:r.entriesWithEvidence,
+   stopDistanceFromEntry:r.entriesWithEvidence?round(r.stopDistancePercentSum/r.entriesWithEvidence,4):null,
+   targetDistanceFromEntry:r.entriesWithEvidence?round(r.targetDistancePercentSum/r.entriesWithEvidence,4):null,
+   entryVolatilityATR:r.entriesWithEvidence?round(r.entryAtrSum/r.entriesWithEvidence,4):null,
+   averageStopDistanceAtr:r.entriesWithEvidence?round(r.stopDistanceAtrSum/r.entriesWithEvidence,4):null,
+   evidenceCoveragePct:r.matched?round(r.entriesWithEvidence/r.matched*100):null,
+   causalInference:'NOT_ESTABLISHED'
   }];
  }));
  return {mode:'PAPER_ROUND_TRIP_RESEARCH',source:'recorded_paper_ledger',
   bySymbol,realOrdersEnabled:false,autoStrategyChanges:false,
   completeness:'MATCHED_PAIRS_ONLY',
-  note:'Only unambiguous, consistent BUY/SELL pairs are used. Original stop/target distances and entry ATR were not recorded in fills, so these cannot be inferred. Realized PnL already includes simulated fees. Partial ledgers may omit earlier BUY events.'};
+  note:'Only unambiguous, consistent BUY/SELL pairs are used. Stop, target and ATR are reported only when recorded explicitly in future entryEvidence, never reconstructed for legacy trades. Realized PnL already includes simulated fees. Partial ledgers may omit earlier BUY events.'};
 }
